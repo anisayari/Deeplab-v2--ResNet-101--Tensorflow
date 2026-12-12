@@ -28,13 +28,13 @@ def configure():
 
 	# validation
 	flags.DEFINE_integer('valid_step', 20000, 'checkpoint number for validation')
-	flags.DEFINE_integer('valid_num_steps', 1449, '= number of validation samples')
+	flags.DEFINE_integer('valid_num_steps', 0, 'validation samples, 0 for the complete list')
 	flags.DEFINE_string('valid_data_list', './dataset/val.txt', 'validation data list filename')
 
 	# prediction / saving outputs for testing or validation
 	flags.DEFINE_string('out_dir', 'output', 'directory for saving outputs')
 	flags.DEFINE_integer('test_step', 20000, 'checkpoint number for testing/validation')
-	flags.DEFINE_integer('test_num_steps', 1449, '= number of testing/validation samples')
+	flags.DEFINE_integer('test_num_steps', 0, 'prediction samples, 0 for the complete list')
 	flags.DEFINE_string('test_data_list', './dataset/val.txt', 'testing/validation data list filename')
 	flags.DEFINE_boolean('visual', True, 'whether to save predictions for visualization')
 

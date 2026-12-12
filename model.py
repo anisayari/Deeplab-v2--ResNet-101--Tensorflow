@@ -4,10 +4,10 @@ import sys
 import time
 import numpy as np
 import tensorflow as tf
-from PIL import Image
 
 from network import *
-from utils import ImageReader, decode_labels, inv_preprocess, prepare_label, write_log, read_labeled_image_list
+from utils import ImageReader, decode_labels, inv_preprocess, prepare_label, write_log
+from utils import evaluation
 
 
 
@@ -75,76 +75,12 @@ class Model(object):
 	# evaluate
 	def test(self):
 		self.test_setup()
-
-		self.sess.run(tf.global_variables_initializer())
-		self.sess.run(tf.local_variables_initializer())
-
-		# load checkpoint
-		checkpointfile = self.conf.modeldir+ '/model.ckpt-' + str(self.conf.valid_step)
-		self.load(self.loader, checkpointfile)
-
-		# Start queue threads.
-		threads = tf.train.start_queue_runners(coord=self.coord, sess=self.sess)
-
-		# Test!
-		confusion_matrix = np.zeros((self.conf.num_classes, self.conf.num_classes), dtype=np.int)
-		for step in range(self.conf.valid_num_steps):
-			preds, _, _, c_matrix = self.sess.run([self.pred, self.accu_update_op, self.mIou_update_op, self.confusion_matrix])
-			confusion_matrix += c_matrix
-			if step % 100 == 0:
-				print('step {:d}'.format(step))
-		print('Pixel Accuracy: {:.3f}'.format(self.accu.eval(session=self.sess)))
-		print('Mean IoU: {:.3f}'.format(self.mIoU.eval(session=self.sess)))
-		self.compute_IoU_per_class(confusion_matrix)
-
-		# finish
-		self.coord.request_stop()
-		self.coord.join(threads)
+		evaluation.validate(self)
 
 	# prediction
 	def predict(self):
 		self.predict_setup()
-
-		self.sess.run(tf.global_variables_initializer())
-		self.sess.run(tf.local_variables_initializer())
-
-		# load checkpoint
-		checkpointfile = self.conf.modeldir+ '/model.ckpt-' + str(self.conf.valid_step)
-		self.load(self.loader, checkpointfile)
-
-		# Start queue threads.
-		threads = tf.train.start_queue_runners(coord=self.coord, sess=self.sess)
-
-		# img_name_list
-		image_list, _ = read_labeled_image_list('', self.conf.test_data_list)
-
-		# Predict!
-		for step in range(self.conf.test_num_steps):
-			preds = self.sess.run(self.pred)
-
-			img_name = image_list[step].split('/')[2].split('.')[0]
-			# Save raw predictions, i.e. each pixel is an integer between [0,20].
-			im = Image.fromarray(preds[0,:,:,0], mode='L')
-			filename = '/%s_mask.png' % (img_name)
-			im.save(self.conf.out_dir + '/prediction' + filename)
-
-			# Save predictions for visualization.
-			# See utils/label_utils.py for color setting
-			# Need to be modified based on datasets.
-			if self.conf.visual:
-				msk = decode_labels(preds, num_classes=self.conf.num_classes)
-				im = Image.fromarray(msk[0], mode='RGB')
-				filename = '/%s_mask_visual.png' % (img_name)
-				im.save(self.conf.out_dir + '/visual_prediction' + filename)
-
-			if step % 100 == 0:
-				print('step {:d}'.format(step))
-
-		print('The output files has been saved to {}'.format(self.conf.out_dir))
-
-		# finish
-		self.coord.request_stop()
-		self.coord.join(threads)
+		evaluation.predict(self)
 
 	def train_setup(self):
 		tf.set_random_seed(self.conf.random_seed)
@@ -285,7 +221,8 @@ class Model(object):
 				False, # no data-aug
 				self.conf.ignore_label,
 				IMG_MEAN,
-				self.coord)
+				self.coord, require_masks=True)
+			self.validation_count = len(reader.image_list)
 			image, label = reader.image, reader.label # [h, w, 3 or 1]
 		# Add one batch dimension [1, h, w, 3 or 1]
 		self.image_batch, self.label_batch = tf.expand_dims(image, dim=0), tf.expand_dims(label, dim=0)
@@ -345,6 +282,7 @@ class Model(object):
 				self.conf.ignore_label,
 				IMG_MEAN,
 				self.coord)
+			self.prediction_images = reader.image_list
 			image, label = reader.image, reader.label # [h, w, 3 or 1]
 		# Add one batch dimension [1, h, w, 3 or 1]
 		image_batch, label_batch = tf.expand_dims(image, dim=0), tf.expand_dims(label, dim=0)
@@ -364,13 +302,6 @@ class Model(object):
 		raw_output = tf.image.resize_bilinear(raw_output, tf.shape(image_batch)[1:3,])
 		raw_output = tf.argmax(raw_output, axis=3)
 		self.pred = tf.cast(tf.expand_dims(raw_output, dim=3), tf.uint8)
-
-		# Create directory
-		if not os.path.exists(self.conf.out_dir):
-			os.makedirs(self.conf.out_dir)
-			os.makedirs(self.conf.out_dir + '/prediction')
-			if self.conf.visual:
-				os.makedirs(self.conf.out_dir + '/visual_prediction')
 
 		# Loader for loading the checkpoint
 		self.loader = tf.train.Saver(var_list=tf.global_variables())
@@ -394,13 +325,4 @@ class Model(object):
 		print("Restored model parameters from {}".format(filename))
 
 	def compute_IoU_per_class(self, confusion_matrix):
-		mIoU = 0
-		for i in range(self.conf.num_classes):
-			# IoU = true_positive / (true_positive + false_positive + false_negative)
-			TP = confusion_matrix[i,i]
-			FP = np.sum(confusion_matrix[:, i]) - TP
-			FN = np.sum(confusion_matrix[i]) - TP
-			IoU = TP / (TP + FP + FN)
-			print ('class %d: %.3f' % (i, IoU))
-			mIoU += IoU / self.conf.num_classes
-		print ('mIoU: %.3f' % mIoU)
+		evaluation.report_iou(confusion_matrix)

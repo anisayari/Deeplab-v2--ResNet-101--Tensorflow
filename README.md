@@ -107,7 +107,7 @@ grad_update_every (msc only): accumulate the gradients for how many steps before
 ```
 valid_step: checkpoint number for testing/validation
 
-valid_num_steps: = number of testing/validation samples
+valid_num_steps: validation sample count (0 uses the full list)
 
 valid_data_list: testing/validation data list file
 ```
@@ -117,7 +117,7 @@ out_dir: directory for saving prediction outputs
 
 test_step: checkpoint number for prediction
 
-test_num_steps: = number of prediction samples
+test_num_steps: prediction sample count (0 uses the full list)
 
 test_data_list: prediction data list filename
 
@@ -188,7 +188,11 @@ Run
 ```
 python main.py --option=predict
 ```
-The outputs will be saved in the 'output' folder.
+Prediction uses `test_step` and `test_data_list`. Validation uses `valid_step` and `valid_data_list`. Both variants process the complete list by default. A positive step limit selects a prefix and must not exceed the number of entries. Training and validation require image and mask pairs. Prediction also accepts an image-only list.
+
+The output directory contains `prediction/<image-stem>_mask.png` and, with visualization enabled, `visual_prediction/<image-stem>_mask_visual.png`. Use a separate output directory for each run. Image stems must be unique within the selected list, including when images live in different city folders. Classes absent from both predictions and ground truth are excluded from the per-class mean.
+
+With NumPy and Pillow installed, run `python -m unittest test_evaluation` on Python 3.6+ to check both prediction and validation loops against synthetic masks. The tests simulate TensorFlow and require no network, images or model weights.
 
 ## Regenerating Cityscapes lists
 

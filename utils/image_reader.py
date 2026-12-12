@@ -69,27 +69,28 @@ def random_crop_and_pad_image_and_labels(image, label, crop_h, crop_w, ignore_la
     label_crop.set_shape((crop_h,crop_w, 1))
     return img_crop, label_crop  
 
-def read_labeled_image_list(data_dir, data_list):
-    """Reads txt file containing paths to images and ground truth masks.
-    
-    Args:
-      data_dir: path to the directory with images and masks.
-      data_list: path to the file with lines of the form '/path/to/image /path/to/mask'.
-       
-    Returns:
-      Two lists with all file names for images and masks, respectively.
-    """
-    f = open(data_list, 'r')
-    images = []
-    masks = []
-    for line in f:
-        try:
-            image, mask = line.strip("\n").split(' ')
-        except ValueError: # Adhoc for test.
-            image = mask = line.strip("\n")
-        images.append(data_dir + image)
-        masks.append(data_dir + mask)
+def read_labeled_image_list(data_dir, data_list, require_masks=False):
+    """Read paired paths, or a single image path per line for prediction."""
+    def resolve(entry):
+        return os.path.join(str(data_dir), entry.lstrip("/\\")) if data_dir else entry
+
+    images, masks = [], []
+    width = 2 if require_masks else None
+    with open(str(data_list), encoding="utf-8-sig") as source:
+        for line_number, line in enumerate(source, 1):
+            fields = line.split()
+            if not fields:
+                continue
+            if len(fields) not in (1, 2) or (width and len(fields) != width):
+                raise ValueError("Unexpected image or mask count on line " + str(line_number))
+            width = len(fields)
+            images.append(resolve(fields[0]))
+            # Retain the single-column placeholder expected by the legacy queue.
+            masks.append(resolve(fields[-1]))
+    if not images:
+        raise ValueError("The image list is empty")
     return images, masks
+
 
 def read_images_from_disk(input_queue, input_size, random_scale, random_mirror, ignore_label, img_mean): # optional pre-processing arguments
     """Read one image and its corresponding mask with optional pre-processing.
@@ -142,7 +143,7 @@ class ImageReader(object):
     '''
 
     def __init__(self, data_dir, data_list, input_size, 
-                 random_scale, random_mirror, ignore_label, img_mean, coord):
+                 random_scale, random_mirror, ignore_label, img_mean, coord, require_masks=False):
         '''Initialise an ImageReader.
         
         Args:
@@ -160,7 +161,9 @@ class ImageReader(object):
         self.input_size = input_size
         self.coord = coord
         
-        self.image_list, self.label_list = read_labeled_image_list(self.data_dir, self.data_list)
+        self.image_list, self.label_list = read_labeled_image_list(
+            self.data_dir, self.data_list, require_masks=require_masks or input_size is not None
+        )
         self.images = tf.convert_to_tensor(self.image_list, dtype=tf.string)
         self.labels = tf.convert_to_tensor(self.label_list, dtype=tf.string)
         self.queue = tf.train.slice_input_producer([self.images, self.labels],
