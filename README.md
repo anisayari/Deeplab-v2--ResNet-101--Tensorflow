@@ -189,3 +189,17 @@ Run
 python main.py --option=predict
 ```
 The outputs will be saved in the 'output' folder.
+
+## Regenerating Cityscapes lists
+
+Generate the `labelTrainIds` PNG files first. The Cityscapes root must contain `leftImg8bit`, `gtFine` and `gtCoarse`. The list generator runs on Python 3.6+ without TensorFlow.
+
+```sh
+python dataset_cityscapes/generate_dataset_txt.py --root /path/to/Cityscapes --check-only
+python dataset_cityscapes/generate_dataset_txt.py --root /path/to/Cityscapes --output ./local-lists
+python -m unittest discover -s dataset_cityscapes
+```
+
+The root can also be supplied through `CITYSCAPES_DATASET`. By default the generator checks official split sizes. Use `--subset` for smaller fixtures containing all required splits. Each image must match the city and frame of its annotation. Test images do not require labels.
+
+Without `--check-only`, the eight named lists are replaced in the output directory, which defaults to `ROOT/dataset`. Use a separate output directory for each dataset. The combined training list contains fine training and coarse extra training. Validation uses the 500 fine annotations. PASCAL VOC lists remain under `dataset/`.
